@@ -1,0 +1,38 @@
+name: Build Windows binary
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install toolchain
+        run: |
+          rustup update --no-self-update stable
+          rustup default stable
+
+      - name: Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: 'v0-rust-windows-build'
+
+      - name: Build release binary
+        run: cargo build --release --locked -p inlyne
+
+      - name: Upload inlyne.exe
+        uses: actions/upload-artifact@v7
+        with:
+          name: inlyne-windows-x64
+          path: target/release/inlyne.exe
+          if-no-files-found: error
+          retention-days: 30

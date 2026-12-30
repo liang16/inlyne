@@ -43,7 +43,13 @@ pub struct Renderer {
     pub text_system: TextSystem,
     pub scroll_y: f32,
     pub lyon_buffer: VertexBuffers<Vertex, u16>,
+    /// Scale factor the document was parsed with. Baked into every element's
+    /// metrics, so it must not change after startup.
     pub hidpi_scale: f32,
+    /// Scale factor of the display the window is currently on. Starts out
+    /// equal to `hidpi_scale`; runtime DPI changes are folded into `zoom` as
+    /// the ratio between this and `hidpi_scale`.
+    pub monitor_scale: f32,
     pub page_width: f32,
     pub image_renderer: ImageRenderer,
     pub theme: Theme,
@@ -182,6 +188,7 @@ impl Renderer {
             scroll_y: 0.,
             lyon_buffer,
             hidpi_scale,
+            monitor_scale: hidpi_scale,
             page_width,
             zoom: 1.,
             image_renderer,

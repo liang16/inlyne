@@ -276,6 +276,7 @@ impl Inlyne {
 
     pub fn run(mut self) {
         let mut pending_resize = None;
+        let mut pending_scale = None;
         let mut scrollbar_held = None;
         let mut mouse_down = false;
         let mut modifiers = ModifiersState::empty();
@@ -338,6 +339,9 @@ impl Inlyne {
                 }
                 Event::WindowEvent { event, .. } => match event {
                     WindowEvent::Resized(size) => pending_resize = Some(size),
+                    WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                        pending_scale = Some(scale_factor);
+                    }
                     WindowEvent::CloseRequested => *control_flow = ControlFlow::Exit,
                     WindowEvent::MouseWheel { delta, .. } => match delta {
                         MouseScrollDelta::PixelDelta(pos) => {
@@ -591,7 +595,12 @@ impl Inlyne {
                                     let zoom = match zoom_action {
                                         Zoom::In => self.renderer.zoom * 1.1,
                                         Zoom::Out => self.renderer.zoom * 0.9,
-                                        Zoom::Reset => 1.0,
+                                        // `zoom` includes the ratio between the monitor scale and
+                                        // the scale the document was parsed with, so "100%" is
+                                        // that ratio rather than `1.0`
+                                        Zoom::Reset => {
+                                            self.renderer.monitor_scale / self.renderer.hidpi_scale
+                                        }
                                     };
 
                                     self.renderer.zoom = zoom;
@@ -638,6 +647,23 @@ impl Inlyne {
                     // We lazily store the size and only reposition elements and request a redraw when
                     // we receive a `MainEventsCleared`.  This prevents us from clogging up the queue
                     // with a bunch of costly resizes. (https://github.com/Inlyne-Project/inlyne/issues/25)
+                    let mut scale_changed = false;
+                    if let Some(scale_factor) = pending_scale.take() {
+                        // An explicit `--scale` / `scale = ...` in the config overrides the
+                        // system's scale factor, so ignore the monitor's value in that case
+                        if self.opts.scale.is_none() {
+                            let new_scale = scale_factor as f32;
+                            let old_scale = self.renderer.monitor_scale;
+                            if new_scale > 0. && (new_scale - old_scale).abs() > f32::EPSILON {
+                                // `hidpi_scale` is baked into every element's metrics while
+                                // parsing, so fold the change into `zoom` instead of re-parsing
+                                self.renderer.monitor_scale = new_scale;
+                                self.renderer.zoom *= new_scale / old_scale;
+                                scale_changed = true;
+                            }
+                        }
+                    }
+
                     if let Some(size) = pending_resize.take() {
                         if size.width > 0 && size.height > 0 {
                             self.renderer.config.width = size.width;
@@ -654,6 +680,14 @@ impl Inlyne {
                             );
                             self.window.request_redraw();
                         }
+                    } else if scale_changed {
+                        let old_reserved = self.renderer.positioner.reserved_height;
+                        self.renderer.reposition(&mut self.elements).unwrap();
+                        let new_reserved = self.renderer.positioner.reserved_height;
+                        self.renderer.set_scroll_y(
+                            self.renderer.scroll_y * (new_reserved / old_reserved),
+                        );
+                        self.window.request_redraw();
                     }
 
                     if self.need_repositioning {
